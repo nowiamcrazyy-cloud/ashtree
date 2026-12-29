@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -24,7 +24,11 @@ jobs:
           if [ ! -d "android" ]; then
             flutter create --platforms=android --project-name ashtree --org com.ashtree.app .
           fi
-      - name: Ensure SDK 35 and Kotlin compatibility
+      - name: Install Android SDK 35 and Build-Tools 35.0.0
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Patch Android Gradle for SDK 35 & Kotlin 1.9.24
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -42,14 +46,16 @@ jobs:
               s = re.sub(r'ext\.kotlin_version\s*=\s*[\'"][^\'"]+[\'"]', "ext.kotlin_version = '1.9.24'", s)
               root_gradle.write_text(s)
 
-          app_gradle = Path("android/app/build.gradle")
-          if app_gradle.exists():
-              s = app_gradle.read_text()
-              s = re.sub(r'compileSdk\s*=?\s*(flutter\.compileSdkVersion|\d+)', 'compileSdk = 35', s)
-              s = re.sub(r'targetSdk\s*=?\s*(flutter\.targetSdkVersion|\d+)', 'targetSdk = 35', s)
-              if 'buildToolsVersion' not in s:
-                  s = re.sub(r'(compileSdk\s*=\s*35)', r'\1\n    buildToolsVersion = "34.0.0"', s, count=1)
-              app_gradle.write_text(s)
+          for app_gradle in [Path("android/app/build.gradle"), Path("android/app/build.gradle.kts")]:
+              if app_gradle.exists():
+                  s = app_gradle.read_text()
+                  s = re.sub(r'(compileSdk(?:Version)?)\s*=?\s*([^\n]+)', r'\1 = 35', s)
+                  s = re.sub(r'(targetSdk(?:Version)?)\s*=?\s*([^\n]+)', r'\1 = 35', s)
+                  if 'buildToolsVersion' in s:
+                      s = re.sub(r'buildToolsVersion\s*=?\s*[\'"][^\'"]+[\'"]', 'buildToolsVersion = "35.0.0"', s)
+                  else:
+                      s = re.sub(r'(compileSdk(?:Version)?\s*=?\s*35)', r'\1\n    buildToolsVersion = "35.0.0"', s, count=1)
+                  app_gradle.write_text(s)
           EOF
       - name: Install dependencies
         run: flutter pub get
