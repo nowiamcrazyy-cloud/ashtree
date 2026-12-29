@@ -8,10 +8,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
@@ -24,6 +24,33 @@ jobs:
           if [ ! -d "android" ]; then
             flutter create --platforms=android --project-name ashtree --org com.ashtree.app .
           fi
+      - name: Ensure SDK 35 and Kotlin compatibility
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          for p in [Path("android/settings.gradle"), Path("android/settings.gradle.kts")]:
+              if p.exists():
+                  s = p.read_text()
+                  s = re.sub(r'(org\.jetbrains\.kotlin\.android["\']?\s*version\s*["\']?)[^"\']+', r'\g<1>1.9.24', s)
+                  p.write_text(s)
+
+          root_gradle = Path("android/build.gradle")
+          if root_gradle.exists():
+              s = root_gradle.read_text()
+              s = re.sub(r'ext\.kotlin_version\s*=\s*[\'"][^\'"]+[\'"]', "ext.kotlin_version = '1.9.24'", s)
+              root_gradle.write_text(s)
+
+          app_gradle = Path("android/app/build.gradle")
+          if app_gradle.exists():
+              s = app_gradle.read_text()
+              s = re.sub(r'compileSdk\s*=?\s*(flutter\.compileSdkVersion|\d+)', 'compileSdk = 35', s)
+              s = re.sub(r'targetSdk\s*=?\s*(flutter\.targetSdkVersion|\d+)', 'targetSdk = 35', s)
+              if 'buildToolsVersion' not in s:
+                  s = re.sub(r'(compileSdk\s*=\s*35)', r'\1\n    buildToolsVersion = "34.0.0"', s, count=1)
+              app_gradle.write_text(s)
+          EOF
       - name: Install dependencies
         run: flutter pub get
       - name: Build APK
